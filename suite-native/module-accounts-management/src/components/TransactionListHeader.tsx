@@ -12,20 +12,23 @@ import {
     useDisplayBaseCurrency,
 } from '@suite-common/wallet-core';
 import { AccountKey, TokenAddress } from '@suite-common/wallet-types';
+import { isZero } from '@suite-common/wallet-utils';
+import { useAlert } from '@suite-native/alerts';
 import { EventType } from '@suite-native/analytics';
 import { Box, Button, HStack, Text, VStack } from '@suite-native/atoms';
 import { selectHasFirmwareAuthenticityCheckHardFailed } from '@suite-native/device';
 import { FeatureFlagsRootState } from '@suite-native/feature-flags';
-import { Translation } from '@suite-native/intl';
+import { Translation, useTranslate } from '@suite-native/intl';
 import {
     ReceiveStackRoutes,
     RootStackParamList,
     RootStackRoutes,
     SendStackRoutes,
     StackNavigationProps,
+    StellarManageTokenStackRoutes,
 } from '@suite-native/navigation';
 import { useLegacyAnalytics } from '@suite-native/services';
-import { TokensRootState, selectAccountTokenInfo } from '@suite-native/tokens';
+import { TokensRootState, selectAccountTokenBalance, selectAccountTokenInfo } from '@suite-native/tokens';
 import { selectHasAccountAnyTransactions } from '@suite-native/transactions';
 
 import { selectIsNetworkSendFlowEnabled } from '../selectors';
@@ -89,6 +92,8 @@ export const TransactionListHeader = memo(
     ({ accountKey, tokenContract }: TransactionListHeaderProps) => {
         const legacyAnalytics = useLegacyAnalytics();
         const navigation = useNavigation<NavigationProp>();
+        const { showAlert } = useAlert();
+        const { translate } = useTranslate();
 
         const account = useSelector((state: AccountsRootState) =>
             selectAccountByKey(state, accountKey),
@@ -108,6 +113,9 @@ export const TransactionListHeader = memo(
         );
         const token = useSelector((state: TokensRootState) =>
             selectAccountTokenInfo(state, accountKey, tokenContract),
+        );
+        const tokenBalance = useSelector((state: TokensRootState) =>
+            selectAccountTokenBalance(state, accountKey, tokenContract),
         );
 
         if (!account) return null;
@@ -147,6 +155,40 @@ export const TransactionListHeader = memo(
                 params: {
                     accountKey,
                     tokenContract,
+                },
+            });
+        };
+
+        const handleActivateToken = () => {
+            navigation.navigate(RootStackRoutes.StellarManageTokenStack, {
+                screen: StellarManageTokenStackRoutes.TokenSelection,
+                params: {
+                    accountKey,
+                },
+            });
+        };
+
+        const handleDeactivateToken = () => {
+            // Check if token has balance > 0
+            const hasBalance = !isZero(tokenBalance ?? '0');
+            if (hasBalance) {
+                showAlert({
+                    title: translate('moduleStellarToken.deactivationFee.cantDeactivateTitle'),
+                    description: translate(
+                        'moduleStellarToken.deactivationFee.cantDeactivateDescription',
+                    ),
+                    primaryButtonTitle: translate('generic.buttons.gotIt'),
+                });
+
+                return;
+            }
+
+            // Navigate to deactivation fee screen
+            navigation.navigate(RootStackRoutes.StellarManageTokenStack, {
+                screen: StellarManageTokenStackRoutes.DeactivationFee,
+                params: {
+                    accountKey,
+                    tokenContract: tokenContract!,
                 },
             });
         };
@@ -191,6 +233,29 @@ export const TransactionListHeader = memo(
                         </HStack>
                     )}
                     {isPriceCardDisplayed && <CoinPriceCard accountKey={accountKey} />}
+                    {account.networkType === 'stellar' && !isTokenDetail && !isPortfolioTrackerDevice && (
+                        <Box paddingHorizontal="sp16">
+                            <Button
+                                colorScheme="tertiaryElevation0"
+                                viewLeft="plus"
+                                onPress={handleActivateToken}
+                                testID="@account-detail/activate-token-button"
+                            >
+                                <Translation id="moduleStellarToken.accountDetail.activateToken" />
+                            </Button>
+                        </Box>
+                    )}
+                    {account.networkType === 'stellar' && isTokenDetail && !isPortfolioTrackerDevice && (
+                        <Box paddingHorizontal="sp16">
+                            <Button
+                                colorScheme="tertiaryElevation0"
+                                onPress={handleDeactivateToken}
+                                testID="@account-detail/deactivate-token-button"
+                            >
+                                <Translation id="moduleStellarToken.accountDetail.deactivateToken" />
+                            </Button>
+                        </Box>
+                    )}
                     {account.networkType === 'stellar' && <StellarLimitedHistoryBanner />}
                     {account.networkType === 'solana' && <SolanaLimitedHistoryBanner />}
                 </VStack>
